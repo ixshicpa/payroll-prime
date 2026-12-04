@@ -4362,8 +4362,19 @@ function parsePortal(txt){
 }
 /* ---- Reading any attendance file: find the header row, keep only the columns the app needs ---- */
 let TABLE_NOTE='',TABLE_FILE='';
+/* Hik-Connect and other attendance apps often save CSV as UTF-16 (every other byte blank); read it in the right encoding. */
+async function readTextFile(f){
+  const b=new Uint8Array(await f.arrayBuffer());
+  let enc='utf-8';
+  if(b[0]===0xFF&&b[1]===0xFE)enc='utf-16le';
+  else if(b[0]===0xFE&&b[1]===0xFF)enc='utf-16be';
+  else{let ev=0,od=0;const n=Math.min(b.length,4000);for(let i=0;i<n;i++)if(b[i]===0){if(i%2)od++;else ev++}
+    if(od>n/6&&od>ev)enc='utf-16le';else if(ev>n/6)enc='utf-16be'}
+  let t;try{t=new TextDecoder(enc).decode(b)}catch(e){t=new TextDecoder('utf-8').decode(b)}
+  return t.replace(/\u0000/g,'');
+}
 function splitTable(text){
-  const lines=String(text).replace(/\r/g,'').replace(/^﻿/,'').split('\n');
+  const lines=String(text).replace(/\u0000/g,'').replace(/\r/g,'').replace(/^﻿/,'').split('\n');
   const sample=lines.filter(l=>l.trim()).slice(0,40);
   let delim=',',best=-1;for(const d of[',','\t',';'])for(const l of sample){const c=l.split(d).length-1;if(c>best){best=c;delim=d}}
   const split=line=>{const out=[];let cur='',q=false;for(let i=0;i<line.length;i++){const c=line[i];
@@ -4373,24 +4384,36 @@ function splitTable(text){
 }
 function tableToObjects(grid){
   TABLE_NOTE='';
-  const nm=s=>String(s==null?'':s).toLowerCase().replace(/[ _\-.]+/g,' ').replace(/\s+/g,' ').trim();
+  const nm=s=>String(s==null?'':s).replace(/\u0000/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
   const rows=(grid||[]).map(r=>(r||[]).map(c=>typeof c==='string'?c.trim():(c==null?'':c)));
   const blank=r=>!r.some(c=>String(c).trim()!=='');
-  const NAMES=['first name','firstname','employee first name','name','employee','employee name'],DATES=['date','work date','day'];
+  const NAMES=['first name','firstname','employee first name','given name','name','employee','employee name','person name','full name','staff name','staff','person','user name','username'],
+        DATES=['date','work date','day','attendance date','authentication date','record date','punch date','check date','transaction date','event date'],
+        DTS=['date time','datetime','date and time','time stamp','timestamp','authentication date time','attendance date time','punch date time','transaction date time','record time','event time','authentication time'];
+  const notName=x=>/(department|company|branch|shift|device|group|organi|site|area|position|timetable|schedule|last name|surname)/.test(x);
+  const isName=x=>NAMES.includes(x)||(/\bname\b/.test(x)&&!notName(x));
+  const isDate=x=>DATES.includes(x)||DTS.includes(x)||(/\bdate\b/.test(x)&&!/(hire|birth|join|start|end)/.test(x));
   let hi=-1;
-  for(let i=0;i<Math.min(rows.length,40);i++){const h=rows[i].map(nm);if(h.some(x=>NAMES.includes(x))&&h.some(x=>DATES.includes(x))){hi=i;break}}
+  for(let i=0;i<Math.min(rows.length,40);i++){const h=rows[i].map(nm);if(h.some(isName)&&h.some(isDate)){hi=i;break}}
+  if(hi<0)for(let i=0;i<Math.min(rows.length,40);i++){const h=rows[i].map(nm);if(h.some(isName)&&h.some(x=>/\btime\b/.test(x))&&rows.slice(i+1,i+6).some(r=>r.some(c=>DATE_RE.test(String(c))))){hi=i;break}}
   if(hi<0){hi=rows.findIndex(r=>!blank(r));if(hi<0)throw new Error('The file has no data rows.')}
   const head=rows[hi],H=head.map(nm);
   const find=(...ns)=>{for(const n of ns){const i=H.indexOf(n);if(i>=0)return i}return -1};
-  const iFirst=find(...NAMES),iLast=find('last name','lastname','surname'),iDate=find(...DATES);
+  const findBy=f=>H.findIndex(f);
+  let iFirst=find(...NAMES);if(iFirst<0)iFirst=findBy(isName);
+  const iLast=find('last name','lastname','surname','family name');
+  let iDate=find(...DATES);if(iDate<0)iDate=findBy(x=>isDate(x)&&!DTS.includes(x));if(iDate<0)iDate=find(...DTS);
   const basicIn=find('time in','timein','am in','in'),basicOut=find('time out','timeout','pm out','out');
-  let iIn=basicIn>=0?basicIn:find('clock in time','check in time','first in','in time','punch in','clock in');
-  let iOut=basicOut>=0?basicOut:find('clock out time','check out time','last out','out time','punch out','clock out');
+  let iIn=basicIn>=0?basicIn:find('clock in time','check in time','check in','checkin','first in','in time','punch in','clock in','sign in','first punch','first check in','actual check in');
+  let iOut=basicOut>=0?basicOut:find('clock out time','check out time','check out','checkout','last out','out time','punch out','clock out','sign out','last punch','last check out','actual check out');
   const iRec=find('records','record','punch records','punches'),iCo=find('company','company name','employer');
   const iId=find('employee id','ee no','employee no','employee number','emp id','emp no','id');
   const useRec=(iIn<0||iOut<0)&&iRec>=0;
   // One punch per row (e.g. the Mobile Transaction export: Date and Time columns)
-  const iTime=find('time','punch time','clock time','check time','transaction time','log time','timestamp','time stamp');
+  let iTime=find('time','punch time','clock time','check time','transaction time','log time','attendance time','authentication time','record time','event time','timestamp','time stamp');
+  if(iTime<0&&DTS.includes(H[iDate]))iTime=iDate; // one column holds both the date and the time
+  if(iTime<0)iTime=find(...DTS);
+  if(iDate<0&&iTime>=0)iDate=iTime; // the Time column also carries the date
   const useOne=!useRec&&iIn<0&&iOut<0&&iTime>=0;
   if(iFirst<0||iDate<0||(!useRec&&!useOne&&(iIn<0||iOut<0))){
     const seen=head.filter(x=>String(x).trim()).slice(0,14).join(', ');
@@ -4431,7 +4454,7 @@ async function handleFile(input){
         if(typeof XLSX==='undefined')throw new Error('Excel reading is unavailable here. Save the sheet as CSV and upload that instead.');
         const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];
         objs.push(...tableToObjects(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''})));
-      } else objs.push(...tableToObjects(splitTable(await f.text())));
+      } else objs.push(...tableToObjects(splitTable(await readTextFile(f))));
       if(TABLE_NOTE)notes.push(files.length>1?`${f.name}: ${TABLE_NOTE}`:TABLE_NOTE);
     }catch(e){toast(`${files.length>1?f.name+': ':''}${e.message||'Could not read that file.'}`,true);TABLE_FILE='';input.value='';return}
   }
