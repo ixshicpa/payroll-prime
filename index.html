@@ -4077,6 +4077,7 @@ function rowsFromObjects(objs){
     out.push({employee_id:e?e.id:null,name:e?empName(e):src,src,department:e?e.department:'',date,time_in:parseTime(o[cIn]),time_out:parseTime(o[cOut]),match:!date?'Date not readable — use yyyy-mm-dd, e.g. 2026-10-01':match,note:note||'',pl:o._punches?o._punches.map(t=>({t,f:o._file||''})):null,file:o._file||''});
   }
   if(!out.length)throw new Error('No usable rows found.');
+  assignPunchDays(out);
   // Several time-clock punches for the same DTR name and date collapse into one day:
   // the earliest Time In and the latest Time Out are kept. Punches are only merged when the
   // name written in the DTR is the same, so two different people are never folded into one.
@@ -4108,22 +4109,86 @@ function rowsFromObjects(objs){
    before the middle of the employee's shift that day and a time out after it, unless the file says which one it is. */
 const SAME_PUNCH_MIN=60;
 const rowPunches=x=>x.pl?x.pl.filter(p=>p.t):[x.time_in&&{t:x.time_in,r:'in',f:x.file},x.time_out&&{t:x.time_out,r:'out',f:x.file}].filter(Boolean);
-function punchSide(e,d,t){
-  const sh=shiftOf(e,d);let a=toMin(sh.in),b=toMin(sh.out),m=toMin(t);
+function punchSide(e,d,t,abs){
+  const sh=shiftOf(e,d);let a=toMin(sh.in),b=toMin(sh.out),m=abs!=null?abs:toMin(t);
   if(a==null||b==null||m==null)return 'in';
-  if(b<=a){b+=1440;if(m<a-360)m+=1440}
+  if(b<=a){b+=1440;if(abs==null&&m<a-360)m+=1440}
   return m>=(a+b)/2?'out':'in';
 }
+/* Time-clock exports (Hik-Connect Time Card / Mobile Transaction) list punches under the calendar date they happened,
+   so a night shift (e.g. 10:00 PM – 6:00 AM) or overtime past midnight has its time out on the next date's row.
+   Shifts are not fixed, so this is read from the punches themselves. The morning punches of a date go to the day
+   before, as its time out, when:
+   1. that day ended with only a time in (one punch in the afternoon or evening) and the morning punch is 4 to 12½ hours later; or
+   2. the date starts before 5:00 AM and its punches would otherwise stretch over 15 hours (12:13 AM … 8:32 PM); or
+   3. the only punch of the date is before 4:00 AM and the day before has at most one punch.
+   When a shift is set for that specific date in the schedule, the shift decides instead. */
+function punchWorkDay(e,date,t){
+  const m=toMin(t);if(m==null)return{date,a:m};
+  let best=null;
+  for(const off of[-1,0]){
+    const W=addDays(date,off),sh=shiftOf(e,W),ds=dayShift(e,W);
+    let S=toMin(sh.in),E=toMin(sh.out);if(S==null||E==null){if(off===0)best=best||{date,a:m,c:1e9};continue}
+    if(E<=S)E+=1440;
+    const A=m-off*1440;
+    let cost=A<S?(S-A)*2:A>E?A-E:0;
+    if(ds&&ds.off&&!ds.in)cost+=240;
+    if(!best||cost<best.c||(cost===best.c&&off===0))best={date:W,a:A,c:cost};
+  }
+  return best;
+}
+function assignPunchDays(out){
+  const groups=new Map();
+  for(const x of out){
+    if(!x.pl||!x.date||!canPick(x))continue;
+    const k=x.employee_id+'|'+normName(x.src);(groups.get(k)||groups.set(k,[]).get(k)).push(x);
+  }
+  const add=[];
+  const clusters=items=>{const c=[];for(const it of items){const l=c[c.length-1];if(l&&toMin(it.p.t)-toMin(l[l.length-1].p.t)<SAME_PUNCH_MIN)l.push(it);else c.push([it])}return c};
+  for(const rows of groups.values()){
+    const e=empById(rows[0].employee_id),rem=new Map();
+    for(const x of rows)for(const p of x.pl){if(!p.t)continue;(rem.get(x.date)||rem.set(x.date,[]).get(x.date)).push({p,row:x,a:toMin(p.t)})}
+    for(const D of [...rem.keys()].sort()){
+      const items=(rem.get(D)||[]).filter(it=>it.a<1440).sort((a,b)=>a.a-b.a);if(!items.length)continue;
+      const cl=clusters(items),first=cl[0],fm=first[0].a;if(fm>=720)continue;
+      const P=addDays(D,-1),prevCl=clusters((rem.get(P)||[]).slice().sort((a,b)=>a.a-b.a));
+      const ps=dayShift(e,P),cs=dayShift(e,D);let move=false;
+      if((ps&&ps.in)||(cs&&cs.in)){const w=punchWorkDay(e,D,first[0].p.t);move=!!w&&w.date===P}
+      else{
+        const endFirst=first[first.length-1].a,lastM=cl[cl.length-1].slice(-1)[0].a;
+        if(prevCl.length===1){const pt=prevCl[0][0].a,gap=endFirst+1440-pt;
+          if(pt>=720&&pt<1440&&gap>=240&&gap<=750&&(cl.length>1||pt>=1080||fm<240))move=true}
+        if(!move&&cl.length>1&&fm<300&&lastM-fm>=900)move=true;
+        if(!move&&cl.length===1&&fm<240&&prevCl.length<=1)move=true;
+      }
+      if(!move)continue;
+      rem.set(D,rem.get(D).filter(it=>!first.includes(it)));
+      (rem.get(P)||rem.set(P,[]).get(P)).push(...first.map(it=>({...it,a:it.a+1440,from:D})));
+    }
+    const keep=new Map(rows.map(x=>[x,[]])),moved=new Map();
+    for(const[D,items]of rem)for(const it of items){
+      const p={...it.p,a:it.a};
+      if(!it.from){keep.get(it.row).push(p);continue}
+      const k=D+'|'+rows.indexOf(it.row);
+      if(!moved.has(k))moved.set(k,{...it.row,date:D,time_in:null,time_out:null,pl:[],note:[it.row.note,`time out after midnight, from the ${fmtD(it.from)} punches — check`].filter(Boolean).join(' · ')});
+      moved.get(k).pl.push(p);
+    }
+    for(const x of rows){const k=keep.get(x);if(k.length!==x.pl.filter(p=>p.t).length){x.time_in=null;x.time_out=null}x.pl=k;if(!k.length)x._drop=true}
+    add.push(...moved.values());
+  }
+  for(let i=out.length-1;i>=0;i--)if(out[i]._drop)out.splice(i,1);
+  out.push(...add);
+}
 function resolvePunches(g){
-  const ps=g.P.filter(p=>p.t).sort((a,b)=>toMin(a.t)-toMin(b.t));if(!ps.length)return;
+  const ps=g.P.filter(p=>p.t).map(p=>({...p,m:p.a!=null?p.a:toMin(p.t)})).sort((a,b)=>a.m-b.m);if(!ps.length)return;
   const first=ps[0],last=ps[ps.length-1],files=[...new Set(ps.map(p=>p.f).filter(Boolean))];
   const short=f=>String(f).replace(/\.(csv|xlsx?|txt)$/i,'');
-  if(toMin(last.t)-toMin(first.t)>=SAME_PUNCH_MIN){
+  if(last.m-first.m>=SAME_PUNCH_MIN){
     g.time_in=first.t;g.time_out=last.t;
     if(files.length>1&&first.f!==last.f)g.note=[g.note,`time in from ${short(first.f)}, time out from ${short(last.f)}`].filter(Boolean).join(' · ');
   }else{
     const roles=[...new Set(ps.map(p=>p.r).filter(Boolean))];
-    const side=roles.length===1?roles[0]:punchSide(empById(g.employee_id),g.date,first.t);
+    const side=roles.length===1?roles[0]:punchSide(empById(g.employee_id),g.date,first.t,first.a!=null?first.m:null);
     if(side==='out'){g.time_in=null;g.time_out=last.t}else{g.time_in=first.t;g.time_out=null}
     g.single=side;
     g.note=[g.note,`one punch only — read as the time ${side}${roles.length===1?'':' (by the shift)'}`].filter(Boolean).join(' · ');
@@ -4376,7 +4441,10 @@ async function readTextFile(f){
 function splitTable(text){
   const lines=String(text).replace(/\u0000/g,'').replace(/\r/g,'').replace(/^﻿/,'').split('\n');
   const sample=lines.filter(l=>l.trim()).slice(0,40);
-  let delim=',',best=-1;for(const d of[',','\t',';'])for(const l of sample){const c=l.split(d).length-1;if(c>best){best=c;delim=d}}
+  // Pick the separator that splits the most lines into the same number of columns
+  // (a Records cell like "07:53 AM;05:20 PM" must not make ';' win over ',').
+  let delim=',',bestF=-1,bestC=-1;for(const d of[',','\t',';']){const cnt={};for(const l of sample){const c=l.split(d).length-1;if(c>0)cnt[c]=(cnt[c]||0)+1}
+    for(const k in cnt){const f=cnt[k],c=+k;if(f>bestF||(f===bestF&&c>bestC)){bestF=f;bestC=c;delim=d}}}
   const split=line=>{const out=[];let cur='',q=false;for(let i=0;i<line.length;i++){const c=line[i];
     if(q){if(c==='"'&&line[i+1]==='"'){cur+='"';i++}else if(c==='"')q=false;else cur+=c}
     else if(c==='"')q=true;else if(c===delim){out.push(cur);cur=''}else cur+=c}out.push(cur);return out.map(x=>x.trim())};
@@ -4438,7 +4506,7 @@ function tableToObjects(grid){
     if(iId>=0)o['Employee ID']=c[iId];
     out.push(o);
   }
-  if(skipped)TABLE_NOTE=`${skipped} ${skipped===1?'row':'rows'} with no clock-in or clock-out ${skipped===1?'was':'were'} left out.`;
+  if(skipped)TABLE_NOTE=`${skipped} ${skipped===1?'row':'rows'} with no clock-in or clock-out ${skipped===1?'was':'were'} left out.`;
   return out;
 }
 /* Several files can be chosen together (e.g. the Time Card and the Mobile Transaction exports of the same days):
