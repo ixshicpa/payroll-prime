@@ -876,17 +876,18 @@ function cutCalc(e,rows,cutoff){
     cadd(cls.ot,kind,c.otPaid);cadd(cls.nd,kind,c.nd);if(kind!=='REG'&&(c.otPaid||c.nd))cls.post=true;
     t.otPay+=kind==='REG'?hourly*(c.otPaid/60)*Number(st.ot_reg):hourly*(c.otPaid/60)*m*((kind==='RH'||kind==='RHRD')?Number(st.ot_rh):Number(st.ot_snw));
     t.ndPay+=hourly*(c.nd/60)*st.nd_pct*ndBase2(kind);
-    if(kind==='REG'||c.status!=='P'){if(c.status==='P')t.payDays+=1;if(c.status==='HD')t.payDays+=0.5;continue}
+    const isHD=c.status==='HD'; // half day on a holiday / rest day: the half worked still earns the holiday / rest-day premium
+    if(kind==='REG'||(c.status!=='P'&&!isHD)){if(c.status==='P')t.payDays+=1;if(c.status==='HD')t.payDays+=0.5;continue}
     const shS=shiftOf(e,r.work_date),sI=toMin(shS.in);let sO=toMin(shS.out);if(sO<=sI)sO+=1440;
     const schedMin=Math.max(0,sO-sI-Number(st.break_min))||hpd*60; // paid minutes of THIS employee's scheduled shift (not a fixed 8h)
     const wk=Math.max(0,c.worked);
-    const frac=wk>=schedMin-Number(st.grace_min)?1:wk/schedMin, hrs=frac*hpd; // complete shift = 1 whole day (8 pay-hours)
+    const frac=isHD?0.5:(wk>=schedMin-Number(st.grace_min)?1:wk/schedMin), hrs=frac*hpd; // complete shift = 1 whole day (8 pay-hours)
     cadd(cls.hol,kind,hrs);cls.post=true;
     if(isMonthly){
       // The monthly salary already pays regular holidays and special days (100%), but not rest days.
       t.hol+=hourly*hrs*(m-((kind==='RH'||kind==='SNW')?1:0));
     }else{
-      t.payDays+=1; // the day is paid in full; late / undertime is deducted separately (Late / undertime), not by shortening the days
+      t.payDays+=(isHD&&kind!=='RH')?0.5:1; // the day is paid in full (a half day only half, except a regular holiday, which is paid in full even when unworked); late / undertime is deducted separately (Late / undertime), not by shortening the days
       t.hol+=hourly*hrs*(m-1);
     }
     t.holDays++;
