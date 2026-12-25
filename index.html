@@ -172,6 +172,8 @@ th.stick{background:var(--surface-2);z-index:2}
 .chip.warn{background:var(--warn-soft);color:var(--warn)}
 .chip.bad{background:var(--bad-soft);color:var(--bad)}
 .chip.acc{background:var(--accent-soft);color:var(--accent)}
+.chip.late{background:#fef9c3;color:#713f12}.chip.ut{background:#ffedd5;color:#9a3412}.chip.ot{background:#ede9fe;color:#5b21b6}
+.es-stat.late b{color:#a16207}.es-stat.ut b{color:#ea580c}
 
 /* DTR list */
 .daygroup{margin:0 0 14px}
@@ -1733,12 +1735,13 @@ function pageThirteenth(){
   if(can('editPayroll')&&!S.readOnly&&(d.suggestions||[]).length)html+=`<div class="panel" style="padding:12px 16px"><b>Possible same person</b><p class="muted small" style="margin:4px 0 8px">These names are almost the same. Confirm if they are one person so their months are combined, or say they are different people.</p>${d.suggestions.map((s,i)=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)"><div style="flex:1;min-width:240px"><b>${h(empName(s.ea))}</b> <span class="muted small">${s.ea._historical?'from imported payroll':'#'+h(s.ea.id)}${s.ea.department?' · '+h(s.ea.department):''}</span><br><b>${h(empName(s.eb))}</b> <span class="muted small">${s.eb._historical?'from imported payroll':'#'+h(s.eb.id)}${s.eb.department?' · '+h(s.eb.department):''}</span></div><button class="btn sm primary" data-act="thirteenthLink" data-i="${i}" data-k="same">Same person</button><button class="btn sm" data-act="thirteenthLink" data-i="${i}" data-k="different">Different people</button></div>`).join('')}</div>`;
   html+=`<div class="stats"><div class="stat"><b>${complete}/12</b><span>Complete months</span></div><div class="stat"><b>${d.rows.length}</b><span>Employees in computation</span></div><div class="stat hl"><b class="money">${peso(total13)}</b><span>Total computed 13th month</span></div><div class="stat"><b class="money">${peso(released13)}</b><span>Already released</span></div><div class="stat"><b class="money">${peso(r2(total13-released13))}</b><span>Not yet released</span></div></div>`;
   const isRes=x=>x.e.active===false||!!x.e._historical;
-  const curRows=d.rows.filter(x=>!isRes(x)),resRows=d.rows.filter(isRes);
+  const shown=filter13(d.rows),curRows=shown.filter(x=>!isRes(x)),resRows=shown.filter(isRes);
   const head13=`<thead><tr><th class="stick" style="min-width:170px">Employee</th><th>Department</th>${d.months.map(ym=>`<th class="n">${h(fmtMonth(ym).slice(0,3))}<br><span class="muted small">${ym.slice(0,4)}</span></th>`).join('')}<th class="n">Total net of L&amp;A</th><th class="n">13th month</th><th class="n">Leave credits</th><th class="n">Total payout</th><th>Status</th><th>Release date</th><th>Note</th><th></th></tr></thead>`;
-  const row13=x=>{const r=x.release||{};return `<tr><td class="stick" style="min-width:170px"><b>${h(empName(x.e))}</b>${isRes(x)?' <span class="chip warn">Resigned</span>':''}<div class="muted small">${x.e._historical?'Not in Employee Master':'#'+h(x.e.id)}</div>${(x.also||[]).length?`<div class="muted small">Also listed as: ${h(x.also.join(' · '))}${can('editPayroll')&&!S.readOnly?` <button class="btn sm" data-act="thirteenthUnlink" data-id="${h(x.e.id)}">Separate</button>`:''}</div>`:''}</td><td>${h(x.e.department||'')}</td>${x.monthly.map(m=>`<td class="n" title="${m.edited?`Edited manually: ${peso(m.basic)} (computed ${peso(m.auto)})`:m.source==='Imported Monthly'?`Imported Monthly: ${peso(m.basic)}`:m.firstOk&&m.secondOk?`1st ${peso(m.first)} + 2nd ${peso(m.second)} (${m.source})`:`${m.source}`}">${peso(m.basic)}${m.edited?' ✎':(m.firstOk&&m.secondOk?'':' *')}</td>`).join('')}<td class="n"><b>${peso(x.total)}</b></td><td class="n"><b>${peso(x.computed)}</b></td><td class="n"${x.leave?` title="${h((x.leaveDays&&x.leaveRate?x.leaveDays+' day'+(x.leaveDays===1?'':'s')+' × '+amt(x.leaveRate):'')+(r.leave_note?' · '+r.leave_note:''))}"`:''}>${x.leave?peso(x.leave):'—'}</td><td class="n"><b>${peso(x.payout)}</b></td><td>${r.released?'<span class="chip ok">Released</span>':'<span class="chip warn">Not yet released</span>'}</td><td class="small">${r.release_date?h(fmtDY(r.release_date)):'—'}</td><td class="small">${h(r.note||'—')}</td><td style="white-space:nowrap"><button class="btn sm" data-act="thirteenthSlip" data-id="${h(x.e.id)}">Payslip</button> <button class="btn sm" data-act="thirteenthSimple" data-id="${h(x.e.id)}" title="No monthly breakdown; amount can be edited">Simple slip</button> <button class="btn sm" data-act="thirteenthRelease" data-id="${h(x.e.id)}">${r.released?'Edit release':'Set release'}</button>${can('editPayroll')&&!S.readOnly?` <button class="btn sm" data-act="thirteenthEdit" data-id="${h(x.e.id)}">Edit amounts</button>`:''}</td></tr>`};
+  const row13=x=>{const r=x.release||{};return `<tr><td class="stick" style="min-width:170px"><input type="checkbox" data-sel13="${h(x.e.id)}" ${sel13().has(String(x.e.id))?'checked':''} aria-label="Select"> <b>${h(empName(x.e))}</b>${isRes(x)?' <span class="chip warn">Resigned</span>':''}<div class="muted small">${x.e._historical?'Not in Employee Master':'#'+h(x.e.id)}</div>${(x.also||[]).length?`<div class="muted small">Also listed as: ${h(x.also.join(' · '))}${can('editPayroll')&&!S.readOnly?` <button class="btn sm" data-act="thirteenthUnlink" data-id="${h(x.e.id)}">Separate</button>`:''}</div>`:''}</td><td>${h(x.e.department||'')}</td>${x.monthly.map(m=>`<td class="n" title="${m.edited?`Edited manually: ${peso(m.basic)} (computed ${peso(m.auto)})`:m.source==='Imported Monthly'?`Imported Monthly: ${peso(m.basic)}`:m.firstOk&&m.secondOk?`1st ${peso(m.first)} + 2nd ${peso(m.second)} (${m.source})`:`${m.source}`}">${peso(m.basic)}${m.edited?' ✎':(m.firstOk&&m.secondOk?'':' *')}</td>`).join('')}<td class="n"><b>${peso(x.total)}</b></td><td class="n"><b>${peso(x.computed)}</b></td><td class="n"${x.leave?` title="${h((x.leaveDays&&x.leaveRate?x.leaveDays+' day'+(x.leaveDays===1?'':'s')+' × '+amt(x.leaveRate):'')+(r.leave_note?' · '+r.leave_note:''))}"`:''}>${x.leave?peso(x.leave):'—'}</td><td class="n"><b>${peso(x.payout)}</b></td><td>${r.released?'<span class="chip ok">Released</span>':'<span class="chip warn">Not yet released</span>'}</td><td class="small">${r.release_date?h(fmtDY(r.release_date)):'—'}</td><td class="small">${h(r.note||'—')}</td><td style="white-space:nowrap"><button class="btn sm" data-act="thirteenthSlip" data-id="${h(x.e.id)}">Payslip</button> <button class="btn sm" data-act="thirteenthSimple" data-id="${h(x.e.id)}" title="No monthly breakdown; amount can be edited">Simple slip</button> <button class="btn sm" data-act="thirteenthRelease" data-id="${h(x.e.id)}">${r.released?'Edit release':'Set release'}</button>${can('editPayroll')&&!S.readOnly?` <button class="btn sm" data-act="thirteenthEdit" data-id="${h(x.e.id)}">Edit amounts</button>`:''}</td></tr>`};
   const monthTot=list=>d.months.map((_,i)=>r2(list.reduce((a,x)=>a+(x.monthly[i]?.basic||0),0)));
   const foot13=(label,list)=>`<tfoot><tr><td class="stick" style="min-width:170px">${h(label)} (${list.length})</td><td></td>${monthTot(list).map(v=>`<td class="n">${peso(v)}</td>`).join('')}<td class="n">${peso(r2(list.reduce((a,x)=>a+x.total,0)))}</td><td class="n">${peso(r2(list.reduce((a,x)=>a+x.computed,0)))}</td><td class="n">${peso(r2(list.reduce((a,x)=>a+x.leave,0)))}</td><td class="n">${peso(r2(list.reduce((a,x)=>a+x.payout,0)))}</td><td colspan="4"></td></tr></tfoot>`;
   const sect13=(title,note,list,label)=>`<h2 style="margin:18px 0 4px">${h(title)} <span class="chip">${list.length}</span></h2><p class="muted small" style="margin:0 0 8px">${h(note)}</p>${list.length?`<div class="tablewrap" data-noresp><table>${head13}<tbody>${list.map(row13).join('')}</tbody>${foot13(label,list)}</table></div>`:'<div class="panel empty" style="margin:0"><b>None</b></div>'}`;
+  html+=openAdv13Banner(d)+bar13(d,shown);
   html+=sect13('Current employees','Active employees in the Employee Master.',curRows,'Total current');
   html+=sect13('Resigned employees','Inactive employees, and former employees found only in historical payroll.',resRows,'Total resigned');
   html+=`<div class="panel" style="margin-top:14px;padding:12px 16px"><div class="row"><b>Grand total (current + resigned)</b><span class="spacer"></span><span class="muted small">${d.rows.length} employees</span><span>Total net of L&amp;A <b class="money">${peso(r2(d.rows.reduce((a,x)=>a+x.total,0)))}</b></span><span>13th month <b class="money">${peso(total13)}</b></span><span>Leave credits <b class="money">${peso(r2(d.rows.reduce((a,x)=>a+x.leave,0)))}</b></span><span>Total payout <b class="money">${peso(r2(d.rows.reduce((a,x)=>a+x.payout,0)))}</b></span></div></div>`;
@@ -1748,8 +1751,9 @@ function pageThirteenth(){
 }
 function thirteenthSlipHtml(row,d,forPrint,simple){ // forPrint: no "missing payroll" asterisks or warning on the paper copies
   const st=S.settings,e=row.e,r=row.release||{},line=(l,v,ng)=>`<tr><td>${l}</td><td class="n">${ng&&v?'−':''}${amt(v)}</td></tr>`;
-  const adv=e._historical?[]:(S.ledger||[]).filter(a=>a.for_13th&&a.status!=='closed'&&String(a.employee_id)===String(e.id)&&advBalance(a)>0);
-  const advTot=r2(adv.reduce((t,a)=>t+advBalance(a),0)),base=simple?thirteenthSlipAmount(row):row.computed,net=r2(base+row.leave-advTot),incomplete=!simple&&row.monthly.some(m=>!(m.firstOk&&m.secondOk));
+  const k13=thirteenthKey(d.year)+'__'+e.id,bal13=a=>a.closed_13th===k13?Number((a.payments||{})[k13])||0:advBalance(a);
+  const adv=e._historical?[]:(S.ledger||[]).filter(a=>a.for_13th&&String(a.employee_id)===String(e.id)&&(a.closed_13th===k13||(a.status!=='closed'&&advBalance(a)>0)));
+  const advTot=r2(adv.reduce((t,a)=>t+bal13(a),0)),base=simple?thirteenthSlipAmount(row):row.computed,net=r2(base+row.leave-advTot),incomplete=!simple&&row.monthly.some(m=>!(m.firstOk&&m.secondOk));
   const cell=(ok,v)=>ok&&v?amt(v):'—';
   return `<div class="slip"><div class="slip-head">${coLogo()}<div><p><b>${h(st.company)}</b></p><p class="muted small">${h(st.address||'')}</p></div></div>
   <div class="row" style="justify-content:space-between;margin-bottom:12px"><div><b style="font-size:17px">${h(empName(e))}</b><div class="muted small">${h([e._historical?'Not in Employee Master':'#'+e.id,e.active===false||e._historical?'Resigned':e.employment_status,e.position,e.department].filter(Boolean).join(' · '))}</div></div><div class="small" style="text-align:right">13th Month Pay<br><b>${h(thirteenthPeriod(d.year).label)}</b></div></div>
@@ -1759,7 +1763,7 @@ function thirteenthSlipHtml(row,d,forPrint,simple){ // forPrint: no "missing pay
   <table style="margin-top:14px"><tbody>${line('Total net of L&amp;A (12 months)',row.total)}
   <tr class="tot"><td>13th month pay (${amt(row.total)} ÷ 12)</td><td class="n">${amt(row.computed)}</td></tr>`}
   ${row.leave?line('Add: leave credits'+(row.leaveDays&&row.leaveRate?` (${row.leaveDays} day${row.leaveDays===1?'':'s'} × ${amt(row.leaveRate)})`:'')+(r.leave_note?' · '+h(r.leave_note):''),row.leave):''}
-  ${adv.map(a=>line('Less: company advance'+(a.note?' ('+h(a.note)+')':''),advBalance(a),1)).join('')}</tbody></table>
+  ${adv.map(a=>line('Less: company advance'+(a.note?' ('+h(a.note)+')':''),bal13(a),1)).join('')}</tbody></table>
   <div class="net"><span>${row.leave?'Total payout':(advTot?'Net 13th month pay':'13th month pay')}</span><b>${peso(net)}</b></div>
   ${incomplete&&!forPrint?'<p class="banner warn" style="margin-top:12px">* Months marked with an asterisk have missing payroll. They are counted as zero in the total, so the 13th month may be understated until the missing payroll is imported or approved.</p>':''}
   <p class="cert">I hereby acknowledge receipt of the amount of “PHP ${amt(net)}” representing the full and complete payment of my 13th Month Pay for the calendar year <b>${h(d.year)}</b>, computed in accordance with Presidential Decree No. 851. I confirm that the computation shown above is true and correct, and I have no further claims against the company regarding this benefit.</p>
@@ -1903,7 +1907,7 @@ async function saveThirteenthRelease(form){
   const released=form.querySelector('[name=released]')?.checked||false,date=(form.querySelector('[name=release_date]')?.value||'').trim(),note=(form.querySelector('[name=note]')?.value||'').trim();
   if(released&&!date){toast('Enter the actual release date.',true);return}
   const path=cp('thirteenth_releases/'+thirteenthKey(d.year)+'__'+id);
-  try{await Store.set(path,{...(row.release||{}),employee_id:row.e.id,employee_name:empName(row.e),released,release_date:released?date:'',note,computed_13th:row.computed,updated_by:actor(),updated_at:nowISO()});closeDlg();S.ui.thirteenthData=null;await loadThirteenth();toast(released?'13th-month release recorded.':'13th-month release status cleared.')}catch(e){toast('Could not save release status: '+(e.message||e),true)}
+  try{await Store.set(path,{...(row.release||{}),employee_id:row.e.id,employee_name:empName(row.e),released,release_date:released?date:'',note,computed_13th:row.computed,updated_by:actor(),updated_at:nowISO()});await sync13Advances(row,d.year,released,date);closeDlg();S.ui.thirteenthData=null;await loadThirteenth();toast(released?'13th-month release recorded.':'13th-month release status cleared.')}catch(e){toast('Could not save release status: '+(e.message||e),true)}
 }
 
 /* ---------------- Reminders (notes shared by Payroll and Admin) ---------------- */
@@ -3059,6 +3063,7 @@ function dashHead(){
   const c=activeCut(),dn=dept(),ds=depts(),ms=deadlineMs(c),rows=inPeriod(c)?cutRows(c,ds):null,pend=rows?pendingOf(rows):null;
   const emps=S.employees.filter(e=>ds.includes(e.department));
   let html=`<h1>${h(dn||'')}</h1><p class="sub">Department head · you only see ${ds.length>1?'these departments’':'your department’s'} employees.</p>`;
+  html+=headTodo(c);
   html+=`<div class="panel cd-card ${ms!=null&&ms<Date.now()?'cd-late':''}"><div class="row" style="align-items:flex-start"><div style="flex:1;min-width:220px">
     <div class="muted small">Time left to approve the ${cutName(c)} attendance (${h(fmtRange(c.start,c.end))})</div>
     <div class="cd-num">${countdownHtml(c,true)}</div>
@@ -3202,7 +3207,7 @@ function headDays(e,c){
     const sched=hol[d]?`Holiday (${hol[d]==='RH'?'regular':'special'})`:(rest?'Rest day':`${h(sh.in)}–${h(sh.out)}${sh.own?' <span class="chip acc">this day</span>':''}`);
     let status,rv;
     if(!r){status=d>=today?'<span class="muted">Upcoming</span>':'<span class="chip bad">No record</span>';rv='<span class="muted">—</span>'}
-    else{status=h(STATUS_LABEL[k.status]||k.status)+(r._auto?' <span class="muted small">(no time record)</span>':'')+(k.late?` <span class="chip warn">late ${k.late}m</span>`:'')+(k.ut?` <span class="chip warn">UT ${k.ut}m</span>`:'')+(k.otApproved?` <span class="chip ok">OT ${fmtHM(k.otApproved)}</span>`:(k.otPending?' <span class="chip warn">OT pending</span>':''));
+    else{status=h(STATUS_LABEL[k.status]||k.status)+(r._auto?' <span class="muted small">(no time record)</span>':'')+(k.late?` <span class="chip late">late ${k.late}m</span>`:'')+(k.ut?` <span class="chip ut">UT ${k.ut}m</span>`:'')+(k.otApproved?` <span class="chip ot">OT ${fmtHM(k.otApproved)}</span>`:(k.otPending?' <span class="chip warn">OT pending</span>':''));
       const x=RV[r.review_status||'FOR REVIEW']||RV['FOR REVIEW'];rv=`<span class="chip ${x[0]}">${x[1]}</span>`}
     rows+=`<tr><td>${WD[dow(d)]}, ${h(fmtD(d))}</td><td>${sched}</td><td class="num">${h(r&&r.time_in||'—')}</td><td class="num">${h(r&&r.time_out||'—')}</td><td>${status}</td><td>${rv}</td><td class="small" style="white-space:normal">${h(r&&r.remarks||'')}${r&&r.absent_reason?` <span class="muted">(${h(absLabel(r.absent_reason))})</span>`:''}</td></tr>`;
   }
@@ -3357,10 +3362,11 @@ function dtrChips(o){
   {const ds=dayShift(o.e,o.r.work_date);if(ds)ch.push(ds.off?`<span class="chip acc" title="Rest day set for this date">Rest day (set)</span>${ds.in?`<span class="chip acc" title="Shift set for this day">Shift ${h(ds.in)}–${h(ds.out)}</span>`:''}`:`<span class="chip acc" title="Shift set for this day">Shift ${h(ds.in)}–${h(ds.out)}</span>`)}
   if(c.dayClass!=='REG'&&c.status!=='RD'&&c.status!=='HOL')ch.push(`<span class="chip acc">${{RD:'Rest day',RH:'Regular holiday',SNW:'Special holiday'}[c.dayClass]}</span>`);
   if(o.r.absent_reason&&(c.status==='A'||c.status==='HD'))ch.push(`<span class="chip ${o.r.absent_reason==='AWOL'?'bad':'acc'}">${h(absLabel(o.r.absent_reason))}</span>`);
-  if(c.late)ch.push(`<span class="chip warn">Late ${fmtMin(c.late)}</span>`);
-  if(c.ut)ch.push(`<span class="chip warn">Undertime ${fmtMin(c.ut)}</span>`);
-  if(c.otActual>=st.min_ot){const a=o.r.ot_approval||'PENDING';ch.push(`<span class="chip ${a==='YES'?'ok':(a==='NO'?'':'warn')}">OT ${fmtMin(c.otActual)} · ${a==='YES'?(c.otCapped?`${fmtMin(c.otApproved)} approved`:'approved'):(a==='NO'?'not approved':'pending')}</span>`)}
-  else if(c.otActual>0)ch.push(`<span class="chip">OT ${fmtMin(c.otActual)} (under ${st.min_ot}m)</span>`);
+  if(offShift(o.r,o.e))ch.push('<span class="chip warn">Check shift: time in is 1 hr+ off</span>');
+  if(c.late)ch.push(`<span class="chip late">Late ${fmtMin(c.late)}</span>`);
+  if(c.ut)ch.push(`<span class="chip ut">Undertime ${fmtMin(c.ut)}</span>`);
+  if(c.otActual>=st.min_ot){const a=o.r.ot_approval||'PENDING';ch.push(`<span class="chip ot">OT ${fmtMin(c.otActual)} · ${a==='YES'?(c.otCapped?`${fmtMin(c.otApproved)} approved`:'approved'):(a==='NO'?'not approved':'pending')}</span>`)}
+  else if(c.otActual>0)ch.push(`<span class="chip ot">OT ${fmtMin(c.otActual)} (under ${st.min_ot}m)</span>`);
   if(c.nd)ch.push(`<span class="chip acc">Night ${fmtMin(c.nd)}</span>`);
   if(o.r.remarks)ch.push(`<span class="chip" title="${h(o.r.remarks)}">Note</span>`);
   return ch.join('');
@@ -3403,7 +3409,7 @@ function dtrEmpSummary(items){
 function dtrEmpStats(t){
   const st=(v,l,cls)=>`<div class="es-stat ${cls||''}"><b>${v}</b><span>${l}</span></div>`;
   return `<div class="es-stats">${st(t.present+(t.half?` <small>+${t.half} half</small>`:''),'Days present','')}${st(t.absent,'Absent',t.absent?'bad':'')}${t.chk?st(t.chk,'Missing punch','bad'):''}
-    ${st(t.lateN?fmtMin(t.late):'0','Late'+(t.lateN?` · ${t.lateN}×`:''),t.lateN?'warn':'')}${st(t.utN?fmtMin(t.ut):'0','Undertime'+(t.utN?` · ${t.utN}×`:''),t.utN?'warn':'')}
+    ${st(t.lateN?fmtMin(t.late):'0','Late'+(t.lateN?` · ${t.lateN}×`:''),t.lateN?'late':'')}${st(t.utN?fmtMin(t.ut):'0','Undertime'+(t.utN?` · ${t.utN}×`:''),t.utN?'ut':'')}
     ${st(t.ot?fmtMin(t.ot):'0','Overtime'+(t.ot?` · ${fmtMin(t.otOk)} approved`:''),t.otPend?'warn':'')}${st(fmtMin(t.worked),'Hours worked','')}
     ${st(t.review,'For review',t.review?'warn':'ok')}${t.issue?st(t.issue,'With issue','bad'):''}</div>`;
 }
@@ -3422,7 +3428,7 @@ function dtrByEmployee(list,canAppr){
   const open=f.dtrEmpOpen||(f.dtrEmpOpen=new Set());
   return `<p class="muted small" style="margin:0 0 8px">${groups.length} ${groups.length===1?'employee':'employees'} · tap a name to see their days, or pick one employee above.${groups.length>1?` <button class="btn sm" data-act="dtrEmpAll" data-v="${open.size?'0':'1'}">${open.size?'Collapse all':'Expand all'}</button>`:''}</p>`+groups.map(x=>{
     const t=dtrEmpSummary(x.items),on=open.has(x.id);
-    const flags=[t.absent?`<span class="chip bad">${t.absent} absent</span>`:'',t.chk?`<span class="chip bad">${t.chk} missing punch</span>`:'',t.lateN?`<span class="chip warn">Late ${fmtMin(t.late)}</span>`:'',t.utN?`<span class="chip warn">UT ${fmtMin(t.ut)}</span>`:'',t.ot?`<span class="chip ${t.otPend?'warn':'ok'}">OT ${fmtMin(t.ot)}</span>`:'',t.review?`<span class="chip warn">${t.review} for review</span>`:(t.issue?'':'<span class="chip ok">All reviewed</span>'),t.issue?`<span class="chip bad">${t.issue} with issue</span>`:''].join('');
+    const flags=[t.absent?`<span class="chip bad">${t.absent} absent</span>`:'',t.chk?`<span class="chip bad">${t.chk} missing punch</span>`:'',t.lateN?`<span class="chip late">Late ${fmtMin(t.late)}</span>`:'',t.utN?`<span class="chip ut">UT ${fmtMin(t.ut)}</span>`:'',t.ot?`<span class="chip ot">OT ${fmtMin(t.ot)}</span>`:'',t.review?`<span class="chip warn">${t.review} for review</span>`:(t.issue?'':'<span class="chip ok">All reviewed</span>'),t.issue?`<span class="chip bad">${t.issue} with issue</span>`:''].join('');
     return `<section class="empgroup"><button class="dtr-row emp-head" data-act="dtrEmpToggle" data-id="${h(x.id)}" aria-expanded="${on}">
       <span class="nm"><b>${on?'▾':'▸'} ${h(empName(x.e))}</b><span>${h(x.e?x.e.department||'':'')} · ${x.items.length} ${x.items.length===1?'day':'days'}</span></span>
       <span class="tm">${t.present+t.half} present</span><span class="chips">${flags}</span>
@@ -4507,7 +4513,7 @@ function tableToObjects(grid){
     if(iId>=0)o['Employee ID']=c[iId];
     out.push(o);
   }
-  if(skipped)TABLE_NOTE=`${skipped} ${skipped===1?'row':'rows'} with no clock-in or clock-out ${skipped===1?'was':'were'} left out.`;
+  if(skipped)TABLE_NOTE=`${skipped} ${skipped===1?'row':'rows'} with no clock-in or clock-out ${skipped===1?'was':'were'} left out.`;
   return out;
 }
 /* Several files can be chosen together (e.g. the Time Card and the Mobile Transaction exports of the same days):
@@ -5766,7 +5772,7 @@ function pageSettings(){
   </tbody></table></div>
   ${edit?`<form class="row" data-form="dept" style="margin-top:12px"><input name="name" required maxlength="60" placeholder="New department name, e.g. Logistics" aria-label="New department name" style="flex:1;min-width:220px"><button class="btn primary">Add department</button></form>`:''}</div>
   <div class="panel"><h2>Holidays</h2><p class="muted small">Regular holidays use the RH rates; special non-working days use the SNW rates. Holidays aren't counted as absences.</p>
-  ${hol.length?`<ul class="attn">${hol.map(x=>`<li><b class="num">${h(fmtDY(x.date))}</b><span>${h(x.name||'')}</span><span class="chip acc">${x.type==='RH'?'Regular holiday':'Special non-working'}</span>${x.exempt&&x.exempt.length?`<span class="chip warn" title="Not qualified for this holiday">${x.exempt.length} not qualified</span>`:'<span class="chip">All employees</span>'}<span class="spacer"></span>${edit?`<button class="btn sm" data-act="holEmps" data-date="${h(x.date)}">Employees</button> <button class="btn sm danger" data-act="delHoliday" data-date="${h(x.date)}">Remove</button>`:''}</li>`).join('')}</ul>`:'<p class="muted">No holidays added yet.</p>'}
+  ${holYearSelect(hol)}${holShown(hol).length?`<ul class="attn">${holShown(hol).map(x=>`<li><b class="num">${h(fmtDY(x.date))}</b><span>${h(x.name||'')}</span><span class="chip acc">${x.type==='RH'?'Regular holiday':'Special non-working'}</span>${x.exempt&&x.exempt.length?`<span class="chip warn" title="Not qualified for this holiday">${x.exempt.length} not qualified</span>`:'<span class="chip">All employees</span>'}<span class="spacer"></span>${edit?`<button class="btn sm" data-act="holEmps" data-date="${h(x.date)}">Employees</button> <button class="btn sm danger" data-act="delHoliday" data-date="${h(x.date)}">Remove</button>`:''}</li>`).join('')}</ul>`:'<p class="muted">No holidays added yet.</p>'}
   ${edit?`<form data-form="holiday" style="margin-top:12px"><div class="row"><input type="date" name="date" required aria-label="Date"><input name="name" placeholder="Name, e.g. All Saints' Day" aria-label="Holiday name"><select name="type" aria-label="Type"><option value="RH">Regular holiday</option><option value="SNW">Special non-working</option></select><button class="btn primary">Add holiday</button></div>${holEmpPicker([])}</form>`:''}</div>
   <form class="panel" data-form="settings"><h2>Company &amp; schedule</h2><div class="grid">
     <label class="f wide">Company name<input name="company" value="${h(st.company)}" ${dis}></label>
@@ -6333,6 +6339,86 @@ const actions={
   clearHashes(){clearHashes()},
   copyTemp(){const t=$('#tempPw');if(t)navigator.clipboard.writeText(t.textContent).then(()=>toast('Copied'),()=>toast('Select and copy it manually.',true))}
 };
+/* ---- added: 13th month bulk release, filters, holiday year, attendance reminders, backup ---- */
+async function sync13Advances(row,year,released,date){
+  const key=thirteenthKey(year)+'__'+row.e.id;let bad=0;
+  if(row.e._historical)return;
+  for(const a of (S.ledger||[]).filter(a=>a.for_13th&&String(a.employee_id)===String(row.e.id))){
+    const {_id,...before}=a;let doc=null;
+    if(released&&a.status!=='closed'&&advBalance(a)>0)doc={...before,payments:{...(a.payments||{}),[key]:advBalance(a)},status:'closed',closed_13th:key};
+    else if(!released&&a.closed_13th===key){doc={...before,payments:{...a.payments},status:'active'};delete doc.payments[key];delete doc.closed_13th}
+    if(!doc)continue;
+    try{await Store.set(cp('advance_ledger/')+advId(a),{...doc,updated_by:actor(),updated_at:nowISO()})}catch(e){bad++}
+  }
+  if(bad)toast('Release saved, but '+bad+' cash advance(s) of '+empName(row.e)+' could not be updated.',true);
+}
+/* Released employees that still have an open advance tagged for the 13th month (e.g. released before this update). */
+const openAdv13=d=>d.rows.filter(x=>x.release.released&&!x.e._historical).map(x=>({x,list:(S.ledger||[]).filter(a=>a.for_13th&&a.status!=='closed'&&advBalance(a)>0&&String(a.employee_id)===String(x.e.id))})).filter(o=>o.list.length);
+function openAdv13Banner(d){
+  const o=openAdv13(d);if(!o.length)return '';
+  return `<div class="banner warn"><b>Released, but cash advances are still open:</b><ul>${o.map(({x,list})=>`<li>${h(empName(x.e))}: ${list.map(a=>`${peso(advBalance(a))} dated ${h(a.date||'?')}`).join(', ')}</li>`).join('')}</ul><button class="btn primary" data-act="close13">Close these advances</button></div>`;
+}
+async function close13(){
+  const d=S.ui.thirteenthData;if(!d||S.readOnly)return;
+  for(const {x} of openAdv13(d))await sync13Advances(x,d.year,true,x.release.release_date);
+  scheduleRender();
+}
+const sel13=()=>S.ui.sel13||(S.ui.sel13=new Set());
+function filter13(rows){const f=S.ui.f13||{},q=String(f.q||'').toLowerCase();return rows.filter(x=>(!q||empName(x.e).toLowerCase().includes(q))&&(!f.dept||x.e.department===f.dept)&&(!f.st||(f.st==='yes')===!!x.release.released))}
+function bar13(d,shown){
+  const f=S.ui.f13||{},depts=[...new Set(d.rows.map(x=>x.e.department).filter(Boolean))].sort();
+  const opt=(v,l,c)=>`<option value="${h(v)}" ${v===(c||'')?'selected':''}>${h(l)}</option>`;
+  return `<div class="panel"><div class="row"><input data-f13="q" placeholder="Search name, then Enter" value="${h(f.q||'')}" aria-label="Search name"><select data-f13="dept" aria-label="Department">${opt('','All departments',f.dept)}${depts.map(x=>opt(x,x,f.dept)).join('')}</select><select data-f13="st" aria-label="Status">${opt('','All statuses',f.st)}${opt('no','Not yet released',f.st)}${opt('yes','Released',f.st)}</select><span class="spacer"></span><button class="btn" data-act="sel13All">Select all shown (${shown.length})</button><button class="btn" data-act="sel13Clear">Clear</button><button class="btn primary" data-act="bulk13">Release selected (${sel13().size})</button></div></div>`;
+}
+function bulk13Dialog(){
+  const rows=(S.ui.thirteenthData?.rows||[]).filter(x=>sel13().has(String(x.e.id))&&!x.release.released);
+  if(!rows.length){toast('Select at least one employee who is not yet released.',true);return}
+  openDlg('Release 13th month · '+rows.length+' employee(s)',`<form data-form="bulk13"><p>${rows.map(x=>h(empName(x.e))).join(', ')}</p><div class="grid"><label class="f">Actual release date<input type="date" name="release_date" required value="${todayISO()}"></label><label class="f wide">Note<input name="note"></label></div><p class="muted small">Cash advances tagged for 13th month will be closed.</p><button class="btn primary">Mark released</button></form>`);
+}
+async function saveBulk13(form){
+  const d=S.ui.thirteenthData,date=form.querySelector('[name=release_date]').value,note=form.querySelector('[name=note]').value.trim();
+  if(!d||!date||S.busy13)return;S.busy13=true;
+  let ok=0;const failed=[];
+  for(const row of d.rows.filter(x=>sel13().has(String(x.e.id))&&!x.release.released)){
+    try{await Store.set(cp('thirteenth_releases/'+thirteenthKey(d.year)+'__'+row.e.id),{...(row.release||{}),employee_id:row.e.id,employee_name:empName(row.e),released:true,release_date:date,note,computed_13th:row.computed,updated_by:actor(),updated_at:nowISO()});await sync13Advances(row,d.year,true,date);sel13().delete(String(row.e.id));ok++}catch(e){failed.push(empName(row.e))}
+  }
+  S.busy13=false;closeDlg();S.ui.thirteenthData=null;await loadThirteenth();
+  toast(failed.length?`Released ${ok}. Not saved: ${failed.join(', ')}`:`Released ${ok} employee(s).`,!!failed.length);
+}
+const holYearOf=()=>S.ui.holYear||todayISO().slice(0,4);
+const holShown=hol=>holYearOf()==='all'?hol:hol.filter(x=>String(x.date).startsWith(holYearOf()));
+function holYearSelect(hol){const ys=[...new Set([todayISO().slice(0,4),...hol.map(x=>String(x.date).slice(0,4))])].sort().reverse();return `<label class="f" style="max-width:180px">Year<select data-holyear>${[...ys,'all'].map(y=>`<option value="${y}" ${y===holYearOf()?'selected':''}>${y==='all'?'All years':y}</option>`).join('')}</select></label>${holShown(hol).length?'':'<p class="muted small">No holidays for this year.</p>'}`}
+const offShift=(r,e)=>{const t=toMin(r.time_in);if(t==null)return false;const d=((t-toMin(shiftOf(e,r.work_date).in))%1440+2160)%1440-720;return Math.abs(d)>=60};
+function cutChecks(c){
+  const n={shift:0,chk:0,ut:0,ot:0,abs:0,late:0};
+  for(const r of visibleDtr()){if(r.work_date<c.start||r.work_date>c.end)continue;const e=empById(r.employee_id),k=calcEntry(r,e);if(offShift(r,e))n.shift++;if(k.status==='CHK')n.chk++;if(k.ut>60)n.ut++;if(k.otPending)n.ot++;if(k.status==='A')n.abs++;if(k.late)n.late++}
+  return n;
+}
+function headTodo(c){
+  if(!inPeriod(c))return '';
+  const n=cutChecks(c),li=(v,cls,t)=>v?`<li><span class="chip ${cls}">${v}</span><span>${t}</span></li>`:'';
+  const list=li(n.shift,'acc','<b>Time in is 1 hour or more before or after the shift.</b> Check if the shift for that day is correct.')+li(n.chk,'bad','<b>Missing time in or out.</b> Confirm the actual time and correct it.')+li(n.abs,'bad','<b>Absences.</b> Confirm each one and set the reason.')+li(n.ut,'ut','<b>Undertime over 1 hour.</b> Check if the shift should be changed; it may not be the default shift.')+li(n.late,'late','<b>Late.</b> Check the time in and the shift.')+li(n.ot,'ot','<b>Overtime waiting.</b> Approve or decline it.');
+  return `<div class="panel" style="border:2px solid var(--accent)"><h2>⚠️ What you need to check before approving</h2>${list?`<ul class="attn">${list}</ul>`:'<p>No issues found in the imported records.</p>'}<button class="btn primary" data-act="goReview" data-ym="${c.ym}" data-n="${c.n}">Check and approve now</button></div>`;
+}
+const pageDtrBase=pageDtr;
+pageDtr=function(){
+  const n=visibleDtr().filter(r=>(!S.ui.dtrCut||(r.work_date>=S.period.cuts[S.ui.dtrCut-1].start&&r.work_date<=S.period.cuts[S.ui.dtrCut-1].end))&&calcEntry(r,empById(r.employee_id)).ut>60).length;
+  const m=visibleDtr().filter(r=>(!S.ui.dtrCut||(r.work_date>=S.period.cuts[S.ui.dtrCut-1].start&&r.work_date<=S.period.cuts[S.ui.dtrCut-1].end))&&offShift(r,empById(r.employee_id))).length;
+  return (m?`<div class="banner warn"><b>Check the shift:</b> ${m} record(s) have a time in 1 hour or more before or after the shift. Change the shift for that day if needed.</div>`:'')+(n?`<div class="banner warn"><b>Check the shift:</b> ${n} record(s) have more than 1 hour of undertime. The employee may not be on the default shift, so change the shift for that day if needed.</div>`:'')+pageDtrBase();
+};
+async function readForBackup(col){
+  try{return await Store.getAll(col)}catch(e){
+    if(!col.endsWith('settings'))throw e;
+    const out=[];for(const id of ['main','access']){const d=await Store.get(col+'/'+id).catch(x=>{if(id==='main')throw x;return null});if(d)out.push([id,d])}
+    return out;
+  }
+}
+Object.assign(actions,{close13(){close13()},sel13All(){filter13(S.ui.thirteenthData.rows).forEach(x=>sel13().add(String(x.e.id)));scheduleRender()},sel13Clear(){sel13().clear();scheduleRender()},bulk13(){bulk13Dialog()}});
+document.addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.sel13!==undefined){sel13()[t.checked?'add':'delete'](t.dataset.sel13);scheduleRender()}
+  else if(t.dataset.f13){(S.ui.f13||(S.ui.f13={}))[t.dataset.f13]=t.value;scheduleRender()}
+  else if(t.dataset.holyear!==undefined){S.ui.holYear=t.value;scheduleRender()}
+});
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;const fn=actions[el.dataset.act];if(fn){e.preventDefault();fn(el,e)}});
 document.addEventListener('change',async e=>{
   if(e.target.matches&&e.target.matches('input[data-basis]')){basisPreview();return}
@@ -6430,6 +6516,7 @@ document.addEventListener('submit',e=>{
   if(k==='fold'){saveFold(f);return}
   if(k==='release'){saveRelease(f);return}
   if(k==='thirteenthRelease'){saveThirteenthRelease(f);return}
+  if(k==='bulk13'){saveBulk13(f);return}
   if(k==='thirteenthEdit'){saveThirteenthEdit(f);return}
   if(k==='thirteenthAmt'){saveThirteenthAmt(f);return}
   if(k==='reminder'){saveReminder(f);return}
@@ -6531,7 +6618,7 @@ function stopData(){
 }
 
 /* ---------------- Backup & restore (Admin) ---------------- */
-const SCOPED_COLS=['employees','dtr','dtr_summary','payroll','advances','advance_ledger','coop_savings','loan_ledger','deadlines','audit','settings'];
+const SCOPED_COLS=['employees','dtr','dtr_summary','payroll','advances','advance_ledger','coop_savings','loan_ledger','deadlines','audit','settings','adjustments','fold_incentives','payedits','payroll_release','payroll_records','payroll_record_index','previous_payroll','thirteenth_releases','payroll_notes','hr_notes','imports','import_rows'];
 /* Backup covers user accounts plus every company the admin can open. Older backups (Prime Laundry only) still restore. */
 function backupCols(){const cols=['accounts'];for(const id of myCompanies()){const c=coById(id);for(const x of SCOPED_COLS)cols.push(c.prefix+x)}return cols}
 function colCompany(col){if(col==='accounts')return null;const c=COMPANIES.find(x=>x.prefix&&col.startsWith(x.prefix));if(c)return c.id;return col.startsWith('companies/')?'?':'prime'}
@@ -6552,15 +6639,18 @@ async function backupNow(btn){
   try{
     const data={};let docs=0;
     const cols=backupCols();
-    for(const col of cols){const rows=await Store.getAll(col);data[col]=Object.fromEntries(rows);docs+=rows.length}
-    const file={app:'prime-laundry-payroll-backup',version:2,created_at:nowISO(),created_by:actor(),companies:myCompanies(),collections:cols,documents:docs,data};
+    const failed=[];
+    for(const col of cols){try{const rows=await readForBackup(col);data[col]=Object.fromEntries(rows);docs+=rows.length}catch(e){console.warn(col,e);failed.push(col+' ('+errCode(e)+')')}}
+    if(!docs)throw new Error('nothing readable: '+failed.join(', '));
+    const file={app:'prime-laundry-payroll-backup',version:2,created_at:nowISO(),created_by:actor(),companies:myCompanies(),collections:cols,documents:docs,incomplete:failed,data};
     const name=`payroll-backup-${myCompanies().length===ALL_CO.length?'all-companies':myCompanies().join('-')}-${nowISO().slice(0,10)}.json`;
     const ok=await saveFile(name,JSON.stringify(file),'application/json');
     if(!ok){offerFile(name,JSON.stringify(file));}
     try{localStorage.setItem('pl-last-backup',nowISO())}catch(e){}
     logAction('BACKUP','system',null,`${docs} records downloaded`);
-    toast(`Backup ready: ${docs} records`);
-  }catch(e){console.warn(e);toast('Could not read all data for the backup. Try again.',true)}
+    if(failed.length)openDlg('Backup is incomplete',`<p>The file was downloaded, but these could not be read:</p><p>${h(failed.join(', '))}</p>`);
+    else toast(`Backup ready: ${docs} records`);
+  }catch(e){console.warn(e);toast('Backup failed: '+(e.message||e),true)}
   btn.disabled=false;btn.textContent=old;scheduleRender();
 }
 async function restoreFromFile(input){
